@@ -1,0 +1,198 @@
+import type {
+  BodyZoneId,
+  FixtureDensity,
+  Language,
+  PositionKey,
+  PriorHistoryLevel,
+  Severity,
+} from '../types/injury';
+
+export const UI_TEXT = {
+  tr: {
+    brandTagline: 'Futbol Sakatlık & Dönüş Analiz Platformu',
+    navAnalyzer: 'Sakatlık Analizi',
+    navBodyMap: 'Vücut Haritası',
+    navTracker: 'Örnek Vakalar',
+    heroBadge: '%100 Ücretsiz • Kişiselleştirilmiş Sakatlık & Dönüş Hesaplayıcı',
+    heroTitle: 'Sakatlığı Anla, Sahalara Dönüşü Gör.',
+    heroSubtitle:
+      'Bir oyuncunun sakatlığını veya kulüp açıklamasını yaz; tıbbi terimleri sade dille özetleyelim, vücut haritasında gösterelim ve yaş, mevki ile sakatlık geçmişine göre tahmini dönüş takvimini hesaplayalım.',
+    inputPlaceholder:
+      'Örn: "Icardi ön çapraz bağ yırtığı" veya "Osimhen grade 2 hamstring"...',
+    analyzeBtn: 'Analiz Et',
+    quickExamplesLabel: 'Hızlı dene:',
+    exampleQueries: [
+      'Icardi ön çapraz bağ yırtığı',
+      'Osimhen grade 2 hamstring',
+      'Arda Güler menisküs ameliyatı',
+      'Ferdi Kadıoğlu ayak bileği burkulması',
+      'Rodri ACL tear',
+    ],
+    resultPlayerLabel: 'Tespit Edilen Oyuncu',
+    resultUnknownPlayer: 'Genel Sakatlık Analizi',
+    resultEstimatedReturn: 'Tahmini Toplam Süre',
+    resultWeeks: 'Hafta',
+    resultMatchesMissed: 'Kaçırılabilecek Maç',
+    resultMatchesUnit: 'maç (ort.)',
+    resultTargetWindow: 'Tahmini Dönüş Aralığı',
+    resultWhatHappened: 'Bu Sakatlık Tam Olarak Nedir?',
+    resultPitchMechanism: 'Sahada Nasıl Oluşur?',
+    resultWatchouts: 'Kritik Riskler & Dikkat Edilecekler',
+    resultRoadmap: 'İyileşme Yol Haritası',
+    resultRecurrenceRisk: 'Nüks (Tekrarlama) Riski',
+    resultSurgeryBadge: 'Cerrahi / Ameliyat Etkisi Hesaplandı',
+    resultGradeBadge: 'Derece',
+    copyCardBtn: 'Özet Kartını Kopyala',
+    copiedBtn: 'Kopyalandı!',
+    calcTitle: 'Kişiselleştirilmiş Dönüş Hesaplayıcı',
+    calcSubtitle: 'Yaş, mevki, sakatlık tarihi ve geçmişe göre tahmini anında özelleştir',
+    calcReset: 'Varsayılana Dön',
+    calcAgeLabel: 'Oyuncu Yaşı',
+    calcDateLabel: 'Sakatlık Tarihi',
+    calcPositionLabel: 'Mevki',
+    calcHistoryLabel: 'Aynı Bölgede Eski Sakatlık',
+    calcFixtureLabel: 'Fikstür Yoğunluğu',
+    calcGradeLabel: 'Sakatlık Derecesi',
+    calcSurgeryLabel: 'Cerrahi Müdahale (Ameliyat)',
+    calcSurgeryYes: 'Ameliyatlı',
+    calcSurgeryNo: 'Ameliyatsız',
+    calcFactorsLabel: 'Uygulanan Faktörler:',
+    calcBaselineOnly: 'Standart profil (ek süre faktörü yok)',
+    calcElapsedPrefix: 'Geçen süre',
+    calcDaysUnit: 'gün',
+    calcRemainingPrefix: 'Tahmini kalan',
+    calcReadyNow: 'Dönüş penceresinde',
+    noMatchTitle: 'Sakatlık türü tam eşleşmedi',
+    noMatchDesc:
+      'Metinde bilinen bir sakatlık terimi (ör. ACL, menisküs, hamstring, aşil, kasık, ayak bileği, kırık) bulamadık. Aşağıdaki vücut haritasından bölge seçebilirsin.',
+    bodyMapSectionTitle: 'İnteraktif Anatomi & Sakatlık Rehberi',
+    bodyMapSectionSub:
+      'Vücut haritasındaki bölgelere tıklayarak o bölgedeki en yaygın futbol sakatlıklarını ve iyileşme sürelerini incele.',
+    allZones: 'Tüm Bölgeler',
+    inspectInjury: 'Detaylı İncele',
+    trackerSectionTitle: 'Örnek Oyuncu Sakatlık Vitrini',
+    trackerSectionSub:
+      'Süper Lig ve Avrupa liglerinden referans sakatlık profilleri. Bir karta tıkladığında oyuncunun yaşı, mevkisi ve sakatlık tarihi hesaplayıcıya otomatik yüklenir.',
+    searchPlayerPlaceholder: 'Oyuncu, kulüp veya sakatlık ara...',
+    progressLabel: 'İyileşme Süreci',
+    estReturnShort: 'Tahmini Süre',
+    creditTitle: 'Fikir İçin Teşekkürler',
+    creditBody:
+      'Bu platformun fikri için Ahmet Emre Tek’e teşekkürler. Spor severlerin sakatlık haberlerini karmaşık tıbbi terimler arasında kaybolmadan, görsel ve anlaşılır şekilde takip edebilmesi için tasarlandı.',
+    disclaimer:
+      'Yasal Uyarı: Bu sitedeki tüm iyileşme süreleri ve kişiselleştirilmiş hesaplamalar spor tıbbı literatüründeki ortalama değerlere dayalı genel bilgilendirme amaçlıdır; kesin tıbbi teşhis veya kulüp sağlık raporu yerine geçmez.',
+    freeBadgeFooter: 'Tamamen Ücretsiz & Açık Web Uygulaması',
+  },
+  en: {
+    brandTagline: 'Football Injury & Return-to-Play Intelligence',
+    navAnalyzer: 'Injury Analyzer',
+    navBodyMap: 'Body Map',
+    navTracker: 'Case Tracker',
+    heroBadge: '100% Free • Personalized Injury & Return Calculator',
+    heroTitle: 'Decode the Injury. Track the Return.',
+    heroSubtitle:
+      'Enter a player injury or paste a club medical update. We translate medical jargon into plain language, map the anatomy, and forecast return-to-play by age, position, and injury history.',
+    inputPlaceholder:
+      'e.g., "Rodri ACL tear", "Saka grade 2 hamstring strain", "Pedri meniscus"...',
+    analyzeBtn: 'Analyze',
+    quickExamplesLabel: 'Try an example:',
+    exampleQueries: [
+      'Rodri ACL tear',
+      'Saka grade 2 hamstring strain',
+      'Gavi meniscus surgery',
+      'Bellingham shoulder dislocation',
+      'Icardi ön çapraz bağ yırtığı',
+    ],
+    resultPlayerLabel: 'Detected Player',
+    resultUnknownPlayer: 'General Injury Breakdown',
+    resultEstimatedReturn: 'Est. Total Recovery',
+    resultWeeks: 'Weeks',
+    resultMatchesMissed: 'Est. Matches Missed',
+    resultMatchesUnit: 'matches (avg)',
+    resultTargetWindow: 'Projected Return Window',
+    resultWhatHappened: 'What Actually Happened?',
+    resultPitchMechanism: 'How It Happens on the Pitch',
+    resultWatchouts: 'Key Risks & Watchouts',
+    resultRoadmap: '4-Stage Recovery Roadmap',
+    resultRecurrenceRisk: 'Re-injury Risk',
+    resultSurgeryBadge: 'Surgery Timeline Factor Applied',
+    resultGradeBadge: 'Grade',
+    copyCardBtn: 'Copy Shareable Card',
+    copiedBtn: 'Copied!',
+    calcTitle: 'Personalized Return-to-Play Calculator',
+    calcSubtitle: 'Fine-tune the forecast by player age, position, injury date, and history',
+    calcReset: 'Reset Defaults',
+    calcAgeLabel: 'Player Age',
+    calcDateLabel: 'Injury Date',
+    calcPositionLabel: 'Position',
+    calcHistoryLabel: 'Prior Same-Area Injury',
+    calcFixtureLabel: 'Fixture Density',
+    calcGradeLabel: 'Injury Grade',
+    calcSurgeryLabel: 'Surgical Intervention',
+    calcSurgeryYes: 'With Surgery',
+    calcSurgeryNo: 'Non-Surgical',
+    calcFactorsLabel: 'Active Modifiers:',
+    calcBaselineOnly: 'Baseline profile (no extra timeline modifiers)',
+    calcElapsedPrefix: 'Elapsed',
+    calcDaysUnit: 'days',
+    calcRemainingPrefix: 'Est. remaining',
+    calcReadyNow: 'In return window',
+    noMatchTitle: 'Could not identify a specific injury',
+    noMatchDesc:
+      'Try including a recognizable injury keyword (e.g., ACL, meniscus, hamstring, achilles, groin, ankle, fracture) or explore the interactive body map below.',
+    bodyMapSectionTitle: 'Interactive Anatomy & Injury Encyclopedia',
+    bodyMapSectionSub:
+      'Click any anatomical region on the pitch athlete map to inspect common football injuries, severity, and recovery timelines.',
+    allZones: 'All Regions',
+    inspectInjury: 'Inspect Breakdown',
+    trackerSectionTitle: 'Reference Football Injury Cases',
+    trackerSectionSub:
+      'Curated reference injury profiles from top leagues. Clicking any card auto-loads that player’s age, position, and injury date into the calculator.',
+    searchPlayerPlaceholder: 'Search player, club, or injury...',
+    progressLabel: 'Recovery Progress',
+    estReturnShort: 'Est. Timeline',
+    creditTitle: 'Idea Credit',
+    creditBody:
+      'Special thanks to Ahmet Emre Tek for inspiring this idea. Built so football fans can understand injury reports visually and clearly—without getting lost in medical jargon.',
+    disclaimer:
+      'Disclaimer: All recovery timelines and personalized estimates are general sports-medicine approximations for informational purposes only and do not replace official club medical reports or professional medical advice.',
+    freeBadgeFooter: '100% Free & Zero-Cost Web App',
+  },
+} as const;
+
+export const BODY_ZONE_LABELS: Record<BodyZoneId, Record<Language, string>> = {
+  head: { tr: 'Baş / Beyin', en: 'Head' },
+  shoulder: { tr: 'Omuz & Köprücük', en: 'Shoulder' },
+  groin: { tr: 'Kasık & Adduktor', en: 'Groin / Hip' },
+  quadriceps: { tr: 'Ön Uyluk (Kuadriseps)', en: 'Quadriceps' },
+  hamstring: { tr: 'Arka Adale (Hamstring)', en: 'Hamstring' },
+  knee: { tr: 'Diz (Bağ & Menisküs)', en: 'Knee' },
+  calf: { tr: 'Baldır & Aşil', en: 'Calf / Achilles' },
+  ankle: { tr: 'Ayak Bileği & Ayak', en: 'Ankle / Foot' },
+};
+
+export const SEVERITY_LABELS: Record<Severity, Record<Language, string>> = {
+  low: { tr: 'Hafif', en: 'Low' },
+  moderate: { tr: 'Orta', en: 'Moderate' },
+  high: { tr: 'Ciddi', en: 'High' },
+  critical: { tr: 'Ağır / Uzun Süreli', en: 'Critical' },
+};
+
+export const POSITION_LABELS: Record<PositionKey, Record<Language, string>> = {
+  goalkeeper: { tr: 'Kaleci', en: 'Goalkeeper' },
+  defender: { tr: 'Stoper', en: 'Center-Back' },
+  midfielder: { tr: 'Orta Saha', en: 'Midfielder' },
+  winger: { tr: 'Kanat / Bek', en: 'Winger / Fullback' },
+  striker: { tr: 'Santrfor', en: 'Striker' },
+};
+
+export const HISTORY_LABELS: Record<PriorHistoryLevel, Record<Language, string>> = {
+  none: { tr: 'Yok', en: 'None' },
+  once: { tr: '1 Kez', en: '1 Prior' },
+  recurring: { tr: 'Tekrarlayan (2+)', en: 'Recurring (2+)' },
+};
+
+export const FIXTURE_LABELS: Record<FixtureDensity, Record<Language, string>> = {
+  normal: { tr: 'Normal (Lig)', en: 'Normal (League)' },
+  congested: { tr: 'Yoğun (Avrupa + Kupa)', en: 'Congested (Europe + Cup)' },
+};
