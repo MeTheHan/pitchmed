@@ -6,12 +6,14 @@ import {
   Check,
   Clock,
   Copy,
+  Download,
   RotateCcw,
   ShieldAlert,
   SlidersHorizontal,
   Stethoscope,
   TrendingUp,
 } from 'lucide-react';
+import { downloadPitchMedPngCard } from '../utils/cardExporter';
 import {
   BODY_ZONE_LABELS,
   FIXTURE_LABELS,
@@ -138,10 +140,28 @@ export const AnalysisResultCard: React.FC<AnalysisResultCardProps> = ({
           <p className="medical-term-code">{injury.medicalTerm}</p>
         </div>
 
-        <button className="copy-card-btn" onClick={handleCopyCard} type="button">
-          {copied ? <Check size={16} /> : <Copy size={16} />}
-          <span>{copied ? t.copiedBtn : t.copyCardBtn}</span>
-        </button>
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          <button
+            className="copy-card-btn"
+            onClick={() =>
+              downloadPitchMedPngCard({
+                lang,
+                player: null,
+                analysis: result,
+                workload: null,
+              })
+            }
+            type="button"
+          >
+            <Download size={16} />
+            <span>{lang === 'tr' ? 'PNG İndir' : 'Export PNG'}</span>
+          </button>
+
+          <button className="copy-card-btn" onClick={handleCopyCard} type="button">
+            {copied ? <Check size={16} /> : <Copy size={16} />}
+            <span>{copied ? t.copiedBtn : t.copyCardBtn}</span>
+          </button>
+        </div>
       </div>
 
       {/* Key Metrics Row */}

@@ -67,29 +67,29 @@ When a star footballer goes down, fans immediately ask two questions: **"What do
 <table>
   <tr>
     <td width="50%" valign="top">
-      <h3>🩺 Bilingual Smart Injury Parser (TR / EN)</h3>
+      <h3>🌍 Live Global Footballer Search &amp; Status</h3>
       <p>
-        Paste a club update or type queries like <code>"Osimhen grade 2 hamstring"</code>, <code>"Icardi ön çapraz bağ yırtığı"</code>, or <code>"Rodri ACL tear"</code>. PitchMed extracts the player name, injury profile, severity grade (Grade 1–3), and surgical factor with zero external API calls.
+        Search any footballer worldwide (Süper Lig, Premier League, La Liga &amp; more) with live autocomplete and Turkish character folding. Instantly see whether they are <strong>Fit</strong>, <strong>Doubtful</strong>, or <strong>Injured</strong>—with club logo, jersey number, latest news, <strong>Watchlist</strong> pinning, and <code>?player=ID</code> deep links.
       </p>
     </td>
     <td width="50%" valign="top">
-      <h3>🧬 Interactive SVG Anatomy & Encyclopedia</h3>
+      <h3>🔥 Workload &amp; Fatigue Risk Index</h3>
       <p>
-        Explore <strong>8 anatomical regions</strong> (Head, Shoulder, Groin, Quadriceps, Hamstring, Knee, Calf/Achilles, Ankle/Foot) and <strong>12 detailed football injury profiles</strong> with pitch mechanisms, watchouts, and pulsing radar hotspots.
+        Calculates a live <strong>0–100 Fatigue &amp; Injury Risk Score</strong> from each player&apos;s real last 5 match logs—combining estimated minutes played, match congestion (rest days), fouls suffered (contact load), and age recovery buffers.
       </p>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <h3>🎚️ Personalized Return-to-Play Calculator</h3>
+      <h3>📅 Real Fixture Impact &amp; Personalized RTP</h3>
       <p>
-        Fine-tune forecasts using <strong>Player Age (17–40)</strong>, <strong>Position biomechanical load</strong> (Goalkeeper, Center-Back, Midfielder, Winger/Fullback, Striker), <strong>Prior Same-Area History</strong>, <strong>Injury Date</strong>, and <strong>Fixture Density</strong>—with transparent modifier chips and live elapsed/remaining progress.
+        Pulls the club&apos;s real upcoming schedule and overlays personalized return-to-play windows (by age, position, prior history, and surgery) to label every upcoming match as <strong>OUT</strong>, <strong>% Return Chance</strong>, or <strong>FIT</strong>.
       </p>
     </td>
     <td width="50%" valign="top">
-      <h3>📋 Reference Cases & One-Click Share Card</h3>
+      <h3>🧬 Interactive Anatomy &amp; HD PNG Card Export</h3>
       <p>
-        Browse searchable reference profiles from the Süper Lig, Premier League, and La Liga. Clicking any player auto-loads their age, position, and injury date into the calculator, and the <strong>Copy Shareable Card</strong> button formats a ready-to-post summary for X or WhatsApp.
+        Explore <strong>8 anatomical regions</strong> and <strong>12 detailed football injury profiles</strong> with 4-stage recovery roadmaps—and export a ready-to-share <strong>1200×675 HD PNG card</strong> rendered client-side on HTML5 Canvas.
       </p>
     </td>
   </tr>

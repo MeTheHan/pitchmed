@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   ArrowRight,
+  Bookmark,
   Globe,
   HeartHandshake,
   Loader2,
@@ -9,6 +10,7 @@ import {
   Sparkles,
   Stethoscope,
   UserCheck,
+  X,
 } from 'lucide-react';
 import { AnalysisResultCard } from './components/AnalysisResultCard';
 import { BodyMap } from './components/BodyMap';
@@ -37,6 +39,27 @@ import {
   parseInjuryQuery,
 } from './utils/analyzer';
 
+interface WatchedPlayer {
+  id: string;
+  displayName: string;
+  teamName: string;
+  teamLogo: string | null;
+  leagueSlug: string | null;
+}
+
+const WATCHLIST_STORAGE_KEY = 'pitchmed_watchlist_v1';
+
+function loadWatchlist(): WatchedPlayer[] {
+  try {
+    const raw = localStorage.getItem(WATCHLIST_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
 export function App() {
   const [lang, setLang] = useState<Language>('tr');
   const [query, setQuery] = useState('');
@@ -50,6 +73,9 @@ export function App() {
   const [isSearching, setIsSearching] = useState(false);
   const [isLoadingPlayer, setIsLoadingPlayer] = useState(false);
   const [livePlayer, setLivePlayer] = useState<LivePlayerProfile | null>(null);
+
+  // Personal Watchlist (persisted in localStorage)
+  const [watchlist, setWatchlist] = useState<WatchedPlayer[]>(() => loadWatchlist());
 
   const [personalization, setPersonalization] = useState<PersonalizationParams>(() =>
     createDefaultPersonalization()
@@ -65,13 +91,25 @@ export function App() {
   const searchBoxRef = useRef<HTMLDivElement | null>(null);
   const t = UI_TEXT[lang];
 
-  // Load a live footballer on first visit so the app immediately shows a real player status!
+  // Sync watchlist to localStorage
+  useEffect(() => {
+    try {
+      localStorage.setItem(WATCHLIST_STORAGE_KEY, JSON.stringify(watchlist));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [watchlist]);
+
+  // Support deep linking (?player=310452) or load Victor Osimhen on initial visit
   useEffect(() => {
     let cancelled = false;
+    const params = new URLSearchParams(window.location.search);
+    const initialId = params.get('player')?.trim() || '228296';
+
     (async () => {
       setIsLoadingPlayer(true);
       try {
-        const profile = await fetchLivePlayerProfile('228296'); // Victor Osimhen
+        const profile = await fetchLivePlayerProfile(initialId);
         if (!cancelled && profile) {
           setLivePlayer(profile);
           setQuery(profile.displayName);
@@ -149,7 +187,25 @@ export function App() {
     });
   }, [activeSelection, lang, personalization]);
 
-  const selectLivePlayerById = async (athleteId: string, labelName?: string) => {
+  const updateUrlPlayerParam = (athleteId: string | null) => {
+    try {
+      const url = new URL(window.location.href);
+      if (athleteId) {
+        url.searchParams.set('player', athleteId);
+      } else {
+        url.searchParams.delete('player');
+      }
+      window.history.replaceState({}, '', url.toString());
+    } catch {
+      // Ignore history API restrictions
+    }
+  };
+
+  const selectLivePlayerById = async (
+    athleteId: string,
+    labelName?: string,
+    fallbackLeagueSlug?: string
+  ) => {
     setShowDropdown(false);
     setNoMatch(false);
     if (labelName) setQuery(labelName);
@@ -157,12 +213,12 @@ export function App() {
     setActiveSelection(null);
 
     try {
-      const profile = await fetchLivePlayerProfile(athleteId);
+      const profile = await fetchLivePlayerProfile(athleteId, fallbackLeagueSlug);
       if (profile) {
         setLivePlayer(profile);
         setQuery(profile.displayName);
+        updateUrlPlayerParam(profile.id);
 
-        // If the player has an active detected injury, open the visual breakdown automatically!
         if (profile.detectedInjury) {
           setActiveSelection({
             injury: profile.detectedInjury,
@@ -189,6 +245,30 @@ export function App() {
     }
   };
 
+  const toggleWatchCurrentPlayer = () => {
+    if (!livePlayer) return;
+    setWatchlist((prev) => {
+      const exists = prev.some((w) => w.id === livePlayer.id);
+      if (exists) {
+        return prev.filter((w) => w.id !== livePlayer.id);
+      }
+      return [
+        {
+          id: livePlayer.id,
+          displayName: livePlayer.displayName,
+          teamName: livePlayer.teamName,
+          teamLogo: livePlayer.teamLogo,
+          leagueSlug: livePlayer.leagueSlug,
+        },
+        ...prev,
+      ].slice(0, 10);
+    });
+  };
+
+  const removeWatchedPlayer = (id: string) => {
+    setWatchlist((prev) => prev.filter((w) => w.id !== id));
+  };
+
   const runSmartSearch = async (inputText: string) => {
     const trimmed = inputText.trim();
     if (!trimmed) return;
@@ -201,6 +281,7 @@ export function App() {
     const parsedInjury = parseInjuryQuery(trimmed);
     if (parsedInjury) {
       setLivePlayer(null);
+      updateUrlPlayerParam(null);
       setActiveSelection({
         injury: parsedInjury.injury,
         playerName: parsedInjury.playerName,
@@ -219,7 +300,11 @@ export function App() {
     try {
       const hits = await searchLivePlayers(trimmed);
       if (hits.length > 0) {
-        await selectLivePlayerById(hits[0].id, hits[0].displayName);
+        await selectLivePlayerById(
+          hits[0].id,
+          hits[0].displayName,
+          hits[0].leagueSlug
+        );
         return;
       }
       setLivePlayer(null);
@@ -258,6 +343,7 @@ export function App() {
   const handleInspectInjury = (injury: InjuryProfile) => {
     setNoMatch(false);
     setLivePlayer(null);
+    updateUrlPlayerParam(null);
     setQuery(injury.name[lang]);
     setActiveSelection({
       injury,
@@ -278,6 +364,7 @@ export function App() {
     if (!injury) return;
     setNoMatch(false);
     setLivePlayer(null);
+    updateUrlPlayerParam(null);
     const label = `${playerCase.playerName} — ${injury.name[lang]}`;
     setQuery(label);
     setActiveSelection({
@@ -323,6 +410,9 @@ export function App() {
   }, [trackerSearch]);
 
   const allZoneIds = Object.keys(BODY_ZONE_LABELS) as BodyZoneId[];
+  const isCurrentWatched = Boolean(
+    livePlayer && watchlist.some((w) => w.id === livePlayer.id)
+  );
 
   return (
     <div className="app-shell">
@@ -413,7 +503,11 @@ export function App() {
                         type="button"
                         className="autocomplete-item"
                         onClick={() =>
-                          void selectLivePlayerById(hit.id, hit.displayName)
+                          void selectLivePlayerById(
+                            hit.id,
+                            hit.displayName,
+                            hit.leagueSlug
+                          )
                         }
                       >
                         <span className="ac-player-name">{hit.displayName}</span>
@@ -439,6 +533,55 @@ export function App() {
                   ))}
                 </div>
               </div>
+
+              {/* Personal Watchlist Strip (localStorage) */}
+              {watchlist.length > 0 && (
+                <div className="watchlist-strip">
+                  <span className="watchlist-label">
+                    <Bookmark size={13} />
+                    {lang === 'tr' ? 'Takip Listem:' : 'Watchlist:'}
+                  </span>
+                  <div className="watchlist-chips">
+                    {watchlist.map((wp) => (
+                      <div
+                        key={wp.id}
+                        className={`watchlist-chip ${
+                          livePlayer?.id === wp.id ? 'active' : ''
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          className="watchlist-chip-btn"
+                          onClick={() =>
+                            void selectLivePlayerById(
+                              wp.id,
+                              wp.displayName,
+                              wp.leagueSlug ?? undefined
+                            )
+                          }
+                        >
+                          {wp.teamLogo && (
+                            <img
+                              src={wp.teamLogo}
+                              alt=""
+                              className="watchlist-logo"
+                            />
+                          )}
+                          <span>{wp.displayName}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="watchlist-remove"
+                          onClick={() => removeWatchedPlayer(wp.id)}
+                          aria-label="Remove from watchlist"
+                        >
+                          <X size={12} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Live Player Status + Optional Injury Breakdown */}
@@ -448,8 +591,8 @@ export function App() {
                   <Loader2 size={22} className="spin-icon" />
                   <span>
                     {lang === 'tr'
-                      ? 'Oyuncu durumu canlı olarak getiriliyor...'
-                      : 'Fetching live player status...'}
+                      ? 'Oyuncu durumu ve maç yükü canlı getiriliyor...'
+                      : 'Fetching live player status and match load...'}
                   </span>
                 </div>
               )}
@@ -478,7 +621,10 @@ export function App() {
                   player={livePlayer}
                   lang={lang}
                   onSimulateInjury={handleSimulateInjuryForLivePlayer}
-                  hasActiveAnalysis={Boolean(activeResult)}
+                  activeAnalysis={activeResult}
+                  personalization={personalization}
+                  isWatched={isCurrentWatched}
+                  onToggleWatch={toggleWatchCurrentPlayer}
                 />
               )}
 
