@@ -1,9 +1,10 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   ArrowRight,
   Globe,
   HeartHandshake,
+  Loader2,
   Search,
   Sparkles,
   Stethoscope,
@@ -11,9 +12,16 @@ import {
 } from 'lucide-react';
 import { AnalysisResultCard } from './components/AnalysisResultCard';
 import { BodyMap } from './components/BodyMap';
+import { PlayerStatusCard } from './components/PlayerStatusCard';
 import { BODY_ZONE_LABELS, SEVERITY_LABELS, UI_TEXT } from './data/i18n';
 import { INJURIES } from './data/injuries';
 import { SAMPLE_PLAYER_CASES } from './data/players';
+import {
+  fetchLivePlayerProfile,
+  searchLivePlayers,
+  type LivePlayerProfile,
+  type PlayerSearchHit,
+} from './services/espnApi';
 import type {
   AnalysisResult,
   BodyZoneId,
@@ -25,41 +33,112 @@ import type {
 import {
   buildAnalysisFromInjury,
   createDefaultPersonalization,
+  getTodayISO,
   parseInjuryQuery,
 } from './utils/analyzer';
 
 export function App() {
   const [lang, setLang] = useState<Language>('tr');
-  const [query, setQuery] = useState('Osimhen grade 2 hamstring');
+  const [query, setQuery] = useState('');
   const [noMatch, setNoMatch] = useState(false);
   const [selectedZone, setSelectedZone] = useState<BodyZoneId | null>(null);
   const [trackerSearch, setTrackerSearch] = useState('');
 
+  // Live footballer search & status state
+  const [suggestions, setSuggestions] = useState<PlayerSearchHit[]>([]);
+  const [showDropdown, setShowDropdown] = useState(false);
+  const [isSearching, setIsSearching] = useState(false);
+  const [isLoadingPlayer, setIsLoadingPlayer] = useState(false);
+  const [livePlayer, setLivePlayer] = useState<LivePlayerProfile | null>(null);
+
   const [personalization, setPersonalization] = useState<PersonalizationParams>(() =>
-    createDefaultPersonalization({
-      age: 27,
-      position: 'striker',
-      grade: 2,
-      priorHistory: 'once',
-    })
+    createDefaultPersonalization()
   );
 
   const [activeSelection, setActiveSelection] = useState<{
     injury: InjuryProfile;
     playerName: string | null;
     rawQuery: string;
-  } | null>(() => {
-    const initial = parseInjuryQuery('Osimhen grade 2 hamstring');
-    if (!initial) return null;
-    return {
-      injury: initial.injury,
-      playerName: initial.playerName,
-      rawQuery: initial.query,
-    };
-  });
+  } | null>(null);
 
   const resultRef = useRef<HTMLDivElement | null>(null);
+  const searchBoxRef = useRef<HTMLDivElement | null>(null);
   const t = UI_TEXT[lang];
+
+  // Load a live footballer on first visit so the app immediately shows a real player status!
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      setIsLoadingPlayer(true);
+      try {
+        const profile = await fetchLivePlayerProfile('228296'); // Victor Osimhen
+        if (!cancelled && profile) {
+          setLivePlayer(profile);
+          setQuery(profile.displayName);
+          if (profile.detectedInjury) {
+            setActiveSelection({
+              injury: profile.detectedInjury,
+              playerName: `${profile.displayName} (${profile.teamName})`,
+              rawQuery: profile.injuryHeadline ?? profile.displayName,
+            });
+            setPersonalization(
+              createDefaultPersonalization({
+                age: profile.age ?? 26,
+                position: profile.positionKey,
+                injuryDate: profile.injuryDateISO ?? getTodayISO(),
+                grade: profile.detectedGrade,
+                surgery: profile.detectedSurgery,
+              })
+            );
+          }
+        }
+      } catch {
+        // Fallback silently if offline
+      } finally {
+        if (!cancelled) setIsLoadingPlayer(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Debounced live autocomplete when typing a player's name
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (trimmed.length < 2 || !showDropdown) {
+      setSuggestions([]);
+      return;
+    }
+
+    const timer = setTimeout(async () => {
+      setIsSearching(true);
+      try {
+        const hits = await searchLivePlayers(trimmed);
+        setSuggestions(hits);
+      } catch {
+        setSuggestions([]);
+      } finally {
+        setIsSearching(false);
+      }
+    }, 260);
+
+    return () => clearTimeout(timer);
+  }, [query, showDropdown]);
+
+  // Close dropdown on outside click
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (
+        searchBoxRef.current &&
+        !searchBoxRef.current.contains(e.target as Node)
+      ) {
+        setShowDropdown(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   const activeResult: AnalysisResult | null = useMemo(() => {
     if (!activeSelection) return null;
@@ -70,34 +149,115 @@ export function App() {
     });
   }, [activeSelection, lang, personalization]);
 
-  const runAnalysis = (inputText: string) => {
-    setQuery(inputText);
-    const parsed = parseInjuryQuery(inputText);
-    if (parsed) {
-      setNoMatch(false);
+  const selectLivePlayerById = async (athleteId: string, labelName?: string) => {
+    setShowDropdown(false);
+    setNoMatch(false);
+    if (labelName) setQuery(labelName);
+    setIsLoadingPlayer(true);
+    setActiveSelection(null);
+
+    try {
+      const profile = await fetchLivePlayerProfile(athleteId);
+      if (profile) {
+        setLivePlayer(profile);
+        setQuery(profile.displayName);
+
+        // If the player has an active detected injury, open the visual breakdown automatically!
+        if (profile.detectedInjury) {
+          setActiveSelection({
+            injury: profile.detectedInjury,
+            playerName: `${profile.displayName} (${profile.teamName})`,
+            rawQuery: profile.injuryHeadline ?? profile.displayName,
+          });
+          setPersonalization(
+            createDefaultPersonalization({
+              age: profile.age ?? 26,
+              position: profile.positionKey,
+              injuryDate: profile.injuryDateISO ?? getTodayISO(),
+              grade: profile.detectedGrade,
+              surgery: profile.detectedSurgery,
+            })
+          );
+        }
+      } else {
+        setNoMatch(true);
+      }
+    } catch {
+      setNoMatch(true);
+    } finally {
+      setIsLoadingPlayer(false);
+    }
+  };
+
+  const runSmartSearch = async (inputText: string) => {
+    const trimmed = inputText.trim();
+    if (!trimmed) return;
+
+    setQuery(trimmed);
+    setShowDropdown(false);
+    setNoMatch(false);
+
+    // 1. If the user typed a specific injury phrase (e.g. "Osimhen grade 2 hamstring" or "ACL tear")
+    const parsedInjury = parseInjuryQuery(trimmed);
+    if (parsedInjury) {
+      setLivePlayer(null);
       setActiveSelection({
-        injury: parsed.injury,
-        playerName: parsed.playerName,
-        rawQuery: parsed.query,
+        injury: parsedInjury.injury,
+        playerName: parsedInjury.playerName,
+        rawQuery: parsedInjury.query,
       });
       setPersonalization((prev) => ({
         ...prev,
-        grade: parsed.grade,
-        surgery: parsed.surgery,
+        grade: parsedInjury.grade,
+        surgery: parsedInjury.surgery,
       }));
-    } else {
-      setNoMatch(true);
+      return;
+    }
+
+    // 2. Otherwise search live footballers by name!
+    setIsLoadingPlayer(true);
+    try {
+      const hits = await searchLivePlayers(trimmed);
+      if (hits.length > 0) {
+        await selectLivePlayerById(hits[0].id, hits[0].displayName);
+        return;
+      }
+      setLivePlayer(null);
       setActiveSelection(null);
+      setNoMatch(true);
+    } catch {
+      setNoMatch(true);
+    } finally {
+      setIsLoadingPlayer(false);
     }
   };
 
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    runAnalysis(query);
+    void runSmartSearch(query);
+  };
+
+  const handleSimulateInjuryForLivePlayer = (injury: InjuryProfile) => {
+    if (!livePlayer) return;
+    setActiveSelection({
+      injury,
+      playerName: `${livePlayer.displayName} (${livePlayer.teamName})`,
+      rawQuery: `${livePlayer.displayName} — ${injury.name[lang]}`,
+    });
+    setPersonalization(
+      createDefaultPersonalization({
+        age: livePlayer.age ?? 26,
+        position: livePlayer.positionKey,
+        injuryDate: getTodayISO(),
+        grade: injury.gradeMultipliers ? 2 : null,
+        surgery: injury.id === 'acl-tear' || injury.id === 'achilles-rupture',
+      })
+    );
   };
 
   const handleInspectInjury = (injury: InjuryProfile) => {
     setNoMatch(false);
+    setLivePlayer(null);
     setQuery(injury.name[lang]);
     setActiveSelection({
       injury,
@@ -117,6 +277,7 @@ export function App() {
     const injury = INJURIES.find((i) => i.id === playerCase.injuryId);
     if (!injury) return;
     setNoMatch(false);
+    setLivePlayer(null);
     const label = `${playerCase.playerName} — ${injury.name[lang]}`;
     setQuery(label);
     setActiveSelection({
@@ -201,7 +362,7 @@ export function App() {
       </header>
 
       <main id="top">
-        {/* Hero & Smart Injury Analyzer */}
+        {/* Hero & Live Player Search */}
         <section id="analyzer" className="hero-section">
           <div className="container">
             <div className="hero-content">
@@ -212,22 +373,56 @@ export function App() {
               <h1 className="hero-title">{t.heroTitle}</h1>
               <p className="hero-subtitle">{t.heroSubtitle}</p>
 
-              <form className="analyzer-form" onSubmit={handleFormSubmit}>
-                <div className="input-wrap">
-                  <Search size={19} className="input-icon" />
-                  <input
-                    type="text"
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                    placeholder={t.inputPlaceholder}
-                    className="analyzer-input"
-                  />
-                </div>
-                <button type="submit" className="analyze-btn">
-                  <span>{t.analyzeBtn}</span>
-                  <ArrowRight size={17} />
-                </button>
-              </form>
+              <div ref={searchBoxRef} className="search-autocomplete-container">
+                <form className="analyzer-form" onSubmit={handleFormSubmit}>
+                  <div className="input-wrap">
+                    {isSearching || isLoadingPlayer ? (
+                      <Loader2 size={19} className="input-icon spin-icon" />
+                    ) : (
+                      <Search size={19} className="input-icon" />
+                    )}
+                    <input
+                      type="text"
+                      value={query}
+                      onFocus={() => setShowDropdown(true)}
+                      onChange={(e) => {
+                        setQuery(e.target.value);
+                        setShowDropdown(true);
+                      }}
+                      placeholder={t.inputPlaceholder}
+                      className="analyzer-input"
+                      autoComplete="off"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="analyze-btn"
+                    disabled={isLoadingPlayer}
+                  >
+                    <span>{t.analyzeBtn}</span>
+                    <ArrowRight size={17} />
+                  </button>
+                </form>
+
+                {/* Live Autocomplete Dropdown */}
+                {showDropdown && suggestions.length > 0 && (
+                  <div className="autocomplete-dropdown">
+                    {suggestions.map((hit) => (
+                      <button
+                        key={hit.id}
+                        type="button"
+                        className="autocomplete-item"
+                        onClick={() =>
+                          void selectLivePlayerById(hit.id, hit.displayName)
+                        }
+                      >
+                        <span className="ac-player-name">{hit.displayName}</span>
+                        <span className="ac-league-tag">{hit.leagueName}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
 
               <div className="quick-examples">
                 <span className="quick-label">{t.quickExamplesLabel}</span>
@@ -237,7 +432,7 @@ export function App() {
                       key={example}
                       type="button"
                       className="example-chip"
-                      onClick={() => runAnalysis(example)}
+                      onClick={() => void runSmartSearch(example)}
                     >
                       {example}
                     </button>
@@ -246,38 +441,71 @@ export function App() {
               </div>
             </div>
 
-            {/* Analysis Output */}
+            {/* Live Player Status + Optional Injury Breakdown */}
             <div ref={resultRef} className="result-anchor">
-              {noMatch && (
+              {isLoadingPlayer && !livePlayer && (
+                <div className="loading-player-box">
+                  <Loader2 size={22} className="spin-icon" />
+                  <span>
+                    {lang === 'tr'
+                      ? 'Oyuncu durumu canlı olarak getiriliyor...'
+                      : 'Fetching live player status...'}
+                  </span>
+                </div>
+              )}
+
+              {noMatch && !isLoadingPlayer && (
                 <div className="no-match-box">
                   <Stethoscope size={22} />
                   <div>
-                    <h3>{t.noMatchTitle}</h3>
-                    <p>{t.noMatchDesc}</p>
+                    <h3>
+                      {lang === 'tr'
+                        ? 'Oyuncu veya sakatlık bulunamadı'
+                        : 'No player or injury found'}
+                    </h3>
+                    <p>
+                      {lang === 'tr'
+                        ? 'Farklı bir futbolcu adı (ör. Osimhen, Arda Güler, Haaland) veya sakatlık terimi (ör. ACL, hamstring, menisküs) deneyebilirsin.'
+                        : 'Try another footballer name (e.g., Osimhen, Arda Güler, Haaland) or an injury keyword (e.g., ACL, hamstring, meniscus).'}
+                    </p>
                   </div>
                 </div>
               )}
 
-              {activeResult && (
-                <AnalysisResultCard
-                  result={activeResult}
+              {livePlayer && (
+                <PlayerStatusCard
+                  key={livePlayer.id}
+                  player={livePlayer}
                   lang={lang}
-                  personalization={personalization}
-                  onChangePersonalization={setPersonalization}
-                  onResetPersonalization={() =>
-                    setPersonalization(
-                      createDefaultPersonalization({
-                        grade: activeResult.injury.gradeMultipliers ? 2 : null,
-                      })
-                    )
-                  }
-                  onSelectZone={(zone) => {
-                    setSelectedZone(zone);
-                    document
-                      .getElementById('body-map')
-                      ?.scrollIntoView({ behavior: 'smooth' });
-                  }}
+                  onSimulateInjury={handleSimulateInjuryForLivePlayer}
+                  hasActiveAnalysis={Boolean(activeResult)}
                 />
+              )}
+
+              {activeResult && (
+                <div style={{ marginTop: livePlayer ? '20px' : '0px' }}>
+                  <AnalysisResultCard
+                    result={activeResult}
+                    lang={lang}
+                    personalization={personalization}
+                    onChangePersonalization={setPersonalization}
+                    onResetPersonalization={() =>
+                      setPersonalization(
+                        createDefaultPersonalization({
+                          age: livePlayer?.age ?? 26,
+                          position: livePlayer?.positionKey ?? 'midfielder',
+                          grade: activeResult.injury.gradeMultipliers ? 2 : null,
+                        })
+                      )
+                    }
+                    onSelectZone={(zone) => {
+                      setSelectedZone(zone);
+                      document
+                        .getElementById('body-map')
+                        ?.scrollIntoView({ behavior: 'smooth' });
+                    }}
+                  />
+                </div>
               )}
             </div>
           </div>
