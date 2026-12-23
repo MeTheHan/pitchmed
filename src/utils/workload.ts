@@ -1,8 +1,13 @@
-import type { RecentMatchLog, UpcomingFixture } from '../services/espnApi';
+import type {
+  ClubCompletedMatch,
+  RecentMatchLog,
+  UpcomingFixture,
+} from '../services/espnApi';
 import type { LocalizedText } from '../types/injury';
 
 export interface WorkloadAssessment {
-  score: number; // 0-100
+  mode: 'active' | 'absent';
+  score: number; // 0-100 (acute load if active; deconditioning/absence severity if absent)
   level: 'low' | 'moderate' | 'high';
   label: LocalizedText;
   totalMinutes: number;
@@ -10,6 +15,8 @@ export interface WorkloadAssessment {
   startsCount: number;
   avgDaysBetweenMatches: number | null;
   totalFoulsSuffered: number;
+  daysSinceLastMatch: number | null;
+  missedMatchesCount: number;
   insight: LocalizedText;
 }
 
@@ -21,7 +28,9 @@ export interface FixtureAvailability {
 
 export function computeWorkloadRisk(
   recentMatches: RecentMatchLog[],
-  age: number | null
+  age: number | null,
+  daysSinceLastMatch: number | null = null,
+  missedClubMatches: ClubCompletedMatch[] = []
 ): WorkloadAssessment | null {
   if (recentMatches.length === 0) return null;
 
@@ -32,8 +41,62 @@ export function computeWorkloadRisk(
   ).length;
   const totalFoulsSuffered = sample.reduce((acc, m) => acc + m.foulsSuffered, 0);
 
-  // Compute average rest days between consecutive played matches
-  const timestamps = sample
+  // If the player missed >= 2 consecutive club matches or hasn't played in >= 18 days,
+  // switch to Match Absence & Return Conditioning mode instead of misleading "Acute Fatigue"!
+  const missedCount = missedClubMatches.length;
+  if (missedCount >= 2 || (daysSinceLastMatch !== null && daysSinceLastMatch >= 18)) {
+    const days = daysSinceLastMatch ?? 0;
+    const absenceScore = Math.min(95, Math.max(25, missedCount * 11 + Math.round(days * 0.5)));
+    const level: WorkloadAssessment['level'] =
+      missedCount >= 5 || days >= 35
+        ? 'high'
+        : missedCount >= 2 || days >= 18
+        ? 'moderate'
+        : 'low';
+
+    return {
+      mode: 'absent',
+      score: absenceScore,
+      level,
+      label:
+        level === 'high'
+          ? {
+              tr: `Uzun Süreli Maç Eksikliği (${missedCount} Maç Kaçırdı)`,
+              en: `Extended Match Absence (${missedCount} Matches Missed)`,
+            }
+          : {
+              tr: `Son Maçlarda Eksik (${missedCount} Maç Kaçırdı)`,
+              en: `Recent Match Absence (${missedCount} Matches Missed)`,
+            },
+      totalMinutes,
+      matchesCount: sample.length,
+      startsCount,
+      avgDaysBetweenMatches: null,
+      totalFoulsSuffered,
+      daysSinceLastMatch: days,
+      missedMatchesCount: missedCount,
+      insight: {
+        tr: `Son resmi maçının üzerinden ${days} gün geçti ve kulübünün son ${missedCount} maçında oynamadı. Dönüşte ani 90 dk yüklemesi yerine kademeli maç ritmi (20→45→90 dk) önerilir.`,
+        en: `${days} days since last official appearance (${missedCount} club matches missed). Graduated match-fitness reintroduction (20→45→90 min) is key to avoid setback.`,
+      },
+    };
+  }
+
+  // Active player acute workload calculation (prefer matches within last 40 days)
+  const now = Date.now();
+  const activeWindowMs = 40 * 24 * 60 * 60 * 1000;
+  const activeSample = sample.filter((m) => {
+    const ts = Date.parse(m.date);
+    return Number.isNaN(ts) || now - ts <= activeWindowMs;
+  });
+  const used = activeSample.length > 0 ? activeSample : sample;
+  const usedMinutes = used.reduce((acc, m) => acc + m.estimatedMinutes, 0);
+  const usedStarts = used.filter((m) =>
+    m.appearance.toLowerCase().includes('started')
+  ).length;
+  const usedFouls = used.reduce((acc, m) => acc + m.foulsSuffered, 0);
+
+  const timestamps = used
     .map((m) => Date.parse(m.date))
     .filter((ts) => !Number.isNaN(ts))
     .sort((a, b) => b - a);
@@ -48,11 +111,8 @@ export function computeWorkloadRisk(
       Math.round((totalGapDays / (timestamps.length - 1)) * 10) / 10;
   }
 
-  // Score calculation (0-100)
-  // 1. Volume component (up to 48 pts for ~430+ min in 5 games)
-  let score = Math.min(48, Math.round((totalMinutes / 430) * 48));
+  let score = Math.min(48, Math.round((usedMinutes / 430) * 48));
 
-  // 2. Match congestion component (up to 24 pts when playing every <= 4.5 days)
   if (avgDaysBetweenMatches !== null) {
     if (avgDaysBetweenMatches <= 4.2) score += 24;
     else if (avgDaysBetweenMatches <= 5.8) score += 16;
@@ -62,10 +122,8 @@ export function computeWorkloadRisk(
     score += 10;
   }
 
-  // 3. Contact load component (fouls suffered across last 5 games, up to 16 pts)
-  score += Math.min(16, Math.round(totalFoulsSuffered * 1.8));
+  score += Math.min(16, Math.round(usedFouls * 1.8));
 
-  // 4. Age recovery buffer (up to 12 pts)
   if (age !== null) {
     if (age >= 33) score += 12;
     else if (age >= 30) score += 7;
@@ -88,28 +146,31 @@ export function computeWorkloadRisk(
   const insight: LocalizedText =
     level === 'high'
       ? {
-          tr: `Son ${sample.length} maçta ~${totalMinutes} dk yük ve ${totalFoulsSuffered} faule maruz kalma ile yumuşak doku zorlanma riski artmış görünüyor.`,
-          en: `~${totalMinutes} min across the last ${sample.length} matches with ${totalFoulsSuffered} fouls suffered elevates soft-tissue fatigue risk.`,
+          tr: `Son ${used.length} aktif maçta ~${usedMinutes} dk yük ve ${usedFouls} faule maruz kalma ile yumuşak doku zorlanma riski artmış görünüyor.`,
+          en: `~${usedMinutes} min across the last ${used.length} recent matches with ${usedFouls} fouls suffered elevates soft-tissue fatigue risk.`,
         }
       : level === 'moderate'
       ? {
-          tr: `Son ${sample.length} maçta ~${totalMinutes} dk süre aldı; normal rotasyonla kas yükü yönetilebilir seviyede.`,
-          en: `~${totalMinutes} min across the last ${sample.length} matches—manageable workload with standard recovery.`,
+          tr: `Son ${used.length} aktif maçta ~${usedMinutes} dk süre aldı; normal rotasyonla kas yükü yönetilebilir seviyede.`,
+          en: `~${usedMinutes} min across the last ${used.length} matches—manageable workload with standard recovery.`,
         }
       : {
-          tr: `Son ${sample.length} maçta dengeli süre (~${totalMinutes} dk) ve iyi dinlenme aralığı görülüyor.`,
-          en: `Balanced minutes (~${totalMinutes} min across ${sample.length} games) with healthy recovery spacing.`,
+          tr: `Son ${used.length} maçta dengeli süre (~${usedMinutes} dk) ve sağlıklı dinlenme aralığı görülüyor.`,
+          en: `Balanced minutes (~${usedMinutes} min across ${used.length} games) with healthy recovery spacing.`,
         };
 
   return {
+    mode: 'active',
     score,
     level,
     label,
-    totalMinutes,
-    matchesCount: sample.length,
-    startsCount,
+    totalMinutes: usedMinutes,
+    matchesCount: used.length,
+    startsCount: usedStarts,
     avgDaysBetweenMatches,
-    totalFoulsSuffered,
+    totalFoulsSuffered: usedFouls,
+    daysSinceLastMatch,
+    missedMatchesCount: 0,
     insight,
   };
 }
@@ -145,7 +206,7 @@ export function evaluateFixtureAvailability(
 
     if (matchMs <= endReturnMs) {
       const ratio = (matchMs - startReturnMs) / windowSpan;
-      const chance = Math.round(30 + ratio * 50); // 30% -> 80%
+      const chance = Math.round(30 + ratio * 50);
       return { fixture, status: 'doubtful', returnChancePercent: chance };
     }
 

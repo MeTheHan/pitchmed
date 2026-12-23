@@ -2252,3 +2252,34 @@ body {
     grid-template-columns: repeat(2, 1fr);
   }
 }
+
+/* Missed Club Matches & Data Coverage Footnote */
+.missed-matches-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.missed-section-label {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #fca5a5;
+}
+
+.match-missed-pill {
+  border-color: rgba(239, 68, 68, 0.3);
+  background: rgba(239, 68, 68, 0.06);
+}
+
+.missed-tag {
+  font-size: 0.65rem;
+  font-weight: 800;
+  color: #f87171;
+  letter-spacing: 0.03em;
+}
+
+.fx-source-footnote {
+  margin-top: 4px;
+  font-size: 0.7rem;
+  color: var(--text-muted);
+}

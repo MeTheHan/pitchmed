@@ -34,6 +34,15 @@ export interface RecentMatchLog {
   foulsSuffered: number;
 }
 
+export interface ClubCompletedMatch {
+  id: string;
+  date: string;
+  name: string;
+  opponentName: string;
+  opponentLogo: string | null;
+  competition: string;
+}
+
 export interface UpcomingFixture {
   id: string;
   date: string;
@@ -71,6 +80,9 @@ export interface LivePlayerProfile {
   detectedSurgery: boolean;
   injuryHeadline: string | null;
   injuryDateISO: string | null;
+  daysSinceLastMatch: number | null;
+  missedClubMatches: ClubCompletedMatch[];
+  lastClubMatchDate: string | null;
   nextMatch: {
     name: string;
     date: string;
@@ -83,10 +95,10 @@ export interface LivePlayerProfile {
 }
 
 const INJURY_NEWS_REGEX =
-  /\b(injur\w*|ruled out|sidelined|hamstring|acl|cruciate|meniscus|mcl|achilles|groin|pubalgia|ankle|sprain|fracture|metatarsal|calf|soleus|quadriceps|shoulder|dislocat\w*|concussion|surgery|operation|out for \d+|weeks out|months out|setback|tear|torn|strain|knock|doubtful|fitness doubt|rehab\w*)\b/i;
+  /\b(injur\w*|ruled out|sidelined|hamstring|acl|cruciate|meniscus|mcl|achilles|groin|pubalgia|ankle|sprain|fracture|metatarsal|calf|soleus|quadriceps|shoulder|dislocat\w*|concussion|surgery|operation|out for \d+|weeks out|months out|setback|tear|torn|strain|knock|doubtful|fitness doubt|rehab\w*|absentee)\b/i;
 
 const SEVERE_OUT_REGEX =
-  /\b(ruled out|sidelined|surgery|operation|torn|tear|rupture|fracture|out for|months out|weeks out|acl|achilles|meniscus)\b/i;
+  /\b(ruled out|sidelined|surgery|operation|torn|tear|rupture|fracture|out for|months out|weeks out|acl|achilles|meniscus|injured|absentee)\b/i;
 
 const RECOVERY_CLEARED_REGEX =
   /\b(returns? to training|back in training|fit to play|cleared to play|recovered|makes? return|back from injury)\b/i;
@@ -183,14 +195,13 @@ export async function searchLivePlayers(query: string): Promise<PlayerSearchHit[
   return [];
 }
 
-async function fetchUpcomingTeamFixtures(
-  leagueSlug: string,
+async function fetchClubCompletedMatches(
   teamId: string
-): Promise<UpcomingFixture[]> {
+): Promise<ClubCompletedMatch[]> {
   try {
-    const url = `https://site.web.api.espn.com/apis/site/v2/sports/soccer/${encodeURIComponent(
-      leagueSlug
-    )}/teams/${encodeURIComponent(teamId)}/schedule?fixture=true`;
+    const url = `https://site.web.api.espn.com/apis/site/v2/sports/soccer/all/teams/${encodeURIComponent(
+      teamId
+    )}/schedule`;
     const res = await fetch(url);
     if (!res.ok) return [];
     const json = await res.json();
@@ -198,13 +209,13 @@ async function fetchUpcomingTeamFixtures(
       ? json.events
       : [];
 
-    const nowMs = Date.now() - 12 * 60 * 60 * 1000;
-    const fixtures: UpcomingFixture[] = [];
+    const nowMs = Date.now();
+    const matches: ClubCompletedMatch[] = [];
 
     for (const ev of events) {
       const dateStr = String(ev.date ?? '');
       const ts = Date.parse(dateStr);
-      if (!dateStr || Number.isNaN(ts) || ts < nowMs) continue;
+      if (!dateStr || Number.isNaN(ts) || ts > nowMs) continue;
 
       const comps = Array.isArray(ev.competitions)
         ? (ev.competitions as Array<Record<string, unknown>>)
@@ -214,9 +225,6 @@ async function fetchUpcomingTeamFixtures(
         ? (comp.competitors as Array<Record<string, unknown>>)
         : [];
 
-      const mySide = competitors.find(
-        (c) => String((c.team as Record<string, unknown>)?.id ?? '') === teamId
-      );
       const oppSide = competitors.find(
         (c) => String((c.team as Record<string, unknown>)?.id ?? '') !== teamId
       );
@@ -225,36 +233,104 @@ async function fetchUpcomingTeamFixtures(
         ? (oppTeam.logos as Array<{ href?: string }>)
         : [];
 
-      const season = ev.season as { displayName?: string } | undefined;
-      const leagueObj = json.team?.standingSummary ? json.season : season;
-
-      fixtures.push({
+      matches.push({
         id: String(ev.id ?? dateStr),
         date: dateStr,
         name: String(ev.name ?? ''),
-        shortName: String(ev.shortName ?? ev.name ?? ''),
         opponentName: String(
           oppTeam.displayName ?? oppTeam.shortDisplayName ?? ev.name ?? 'Opponent'
         ),
         opponentLogo: oppLogos[0]?.href ? String(oppLogos[0].href) : null,
-        isHome: String(mySide?.homeAway ?? '') === 'home',
         competition: String(
-          (ev.league as { shortName?: string } | undefined)?.shortName ??
-            leagueObj?.displayName ??
-            leagueSlug.toUpperCase()
+          (ev.league as { shortName?: string } | undefined)?.shortName ?? 'Match'
         ),
       });
-
-      if (fixtures.length >= 8) break;
     }
 
-    return fixtures;
+    return matches.sort((a, b) => Date.parse(b.date) - Date.parse(a.date)).slice(0, 12);
   } catch {
     return [];
   }
 }
 
-function parseRecentMatches(overviewJson: Record<string, unknown> | null): RecentMatchLog[] {
+async function fetchUpcomingTeamFixtures(
+  teamId: string,
+  fallbackLeagueSlug?: string | null
+): Promise<UpcomingFixture[]> {
+  // Prefer `all` so UEFA Champions League / Europa League + Domestic League appear together
+  const slugsToTry = ['all', ...(fallbackLeagueSlug ? [fallbackLeagueSlug] : [])];
+
+  for (const slug of slugsToTry) {
+    try {
+      const url = `https://site.web.api.espn.com/apis/site/v2/sports/soccer/${encodeURIComponent(
+        slug
+      )}/teams/${encodeURIComponent(teamId)}/schedule?fixture=true`;
+      const res = await fetch(url);
+      if (!res.ok) continue;
+      const json = await res.json();
+      const events: Array<Record<string, unknown>> = Array.isArray(json?.events)
+        ? json.events
+        : [];
+
+      const nowMs = Date.now() - 12 * 60 * 60 * 1000;
+      const fixtures: UpcomingFixture[] = [];
+
+      for (const ev of events) {
+        const dateStr = String(ev.date ?? '');
+        const ts = Date.parse(dateStr);
+        if (!dateStr || Number.isNaN(ts) || ts < nowMs) continue;
+
+        const comps = Array.isArray(ev.competitions)
+          ? (ev.competitions as Array<Record<string, unknown>>)
+          : [];
+        const comp = comps[0];
+        const competitors = Array.isArray(comp?.competitors)
+          ? (comp.competitors as Array<Record<string, unknown>>)
+          : [];
+
+        const mySide = competitors.find(
+          (c) => String((c.team as Record<string, unknown>)?.id ?? '') === teamId
+        );
+        const oppSide = competitors.find(
+          (c) => String((c.team as Record<string, unknown>)?.id ?? '') !== teamId
+        );
+        const oppTeam = (oppSide?.team as Record<string, unknown>) ?? {};
+        const oppLogos = Array.isArray(oppTeam.logos)
+          ? (oppTeam.logos as Array<{ href?: string }>)
+          : [];
+
+        fixtures.push({
+          id: String(ev.id ?? dateStr),
+          date: dateStr,
+          name: String(ev.name ?? ''),
+          shortName: String(ev.shortName ?? ev.name ?? ''),
+          opponentName: String(
+            oppTeam.displayName ?? oppTeam.shortDisplayName ?? ev.name ?? 'Opponent'
+          ),
+          opponentLogo: oppLogos[0]?.href ? String(oppLogos[0].href) : null,
+          isHome: String(mySide?.homeAway ?? '') === 'home',
+          competition: String(
+            (ev.league as { shortName?: string } | undefined)?.shortName ??
+              (ev.league as { name?: string } | undefined)?.name ??
+              slug.toUpperCase()
+          ),
+        });
+
+        if (fixtures.length >= 8) break;
+      }
+
+      if (fixtures.length > 0) return fixtures;
+    } catch {
+      continue;
+    }
+  }
+
+  return [];
+}
+
+function parseRecentMatches(
+  overviewJson: Record<string, unknown> | null
+): RecentMatchLog[] {
   const gl = overviewJson?.gameLog as Record<string, unknown> | undefined;
   if (!gl) return [];
 
@@ -303,7 +379,6 @@ function parseRecentMatches(overviewJson: Record<string, unknown> | null): Recen
     });
   }
 
-  // Sort newest first
   return logs.sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
 }
 
@@ -332,19 +407,59 @@ export async function fetchLivePlayerProfile(
   const overviewJson =
     overviewRes && overviewRes.ok ? await overviewRes.json() : null;
 
+  const posLabel = String(
+    ath.position?.displayName ?? ath.position?.name ?? 'Player'
+  );
+  const team = ath.team ?? {};
+  const teamId = team.id ? String(team.id) : null;
+  const teamLogo =
+    Array.isArray(team.logos) && team.logos[0]?.href
+      ? String(team.logos[0].href)
+      : null;
+  const countryFlag = ath.flag?.href ? String(ath.flag.href) : null;
+  const ng = overviewJson?.nextGame;
+  const leagueSlug =
+    ng?.league?.slug ||
+    team.defaultLeague?.slug ||
+    fallbackLeagueSlug ||
+    null;
+
+  const recentMatches = parseRecentMatches(overviewJson);
+
+  // Fetch club completed schedule & all-competitions upcoming schedule in parallel
+  const [clubCompleted, upcomingFixtures] = teamId
+    ? await Promise.all([
+        fetchClubCompletedMatches(teamId),
+        fetchUpcomingTeamFixtures(teamId, leagueSlug),
+      ])
+    : [[], []];
+
+  // Cross-reference: How many recent club matches has this player missed?
+  const now = Date.now();
+  const msPerDay = 24 * 60 * 60 * 1000;
+  const lastPlayedMs =
+    recentMatches.length > 0 ? Date.parse(recentMatches[0].date) : NaN;
+  const daysSinceLastMatch = !Number.isNaN(lastPlayedMs)
+    ? Math.max(0, Math.floor((now - lastPlayedMs) / msPerDay))
+    : null;
+
+  const playedEventIds = new Set(recentMatches.map((m) => m.id));
+  const missedClubMatches: ClubCompletedMatch[] = [];
+  if (!Number.isNaN(lastPlayedMs)) {
+    for (const cm of clubCompleted) {
+      const cmTs = Date.parse(cm.date);
+      if (playedEventIds.has(cm.id) || cmTs <= lastPlayedMs + 12 * 60 * 60 * 1000) {
+        break;
+      }
+      missedClubMatches.push(cm);
+    }
+  }
+
+  const lastClubMatchDate = clubCompleted[0]?.date ?? null;
+
   const rawNews: Array<Record<string, unknown>> = Array.isArray(overviewJson?.news)
     ? overviewJson.news
     : [];
-
-  const now = Date.now();
-  const thirtyFiveDaysMs = 35 * 24 * 60 * 60 * 1000;
-
-  let fitnessStatus: 'fit' | 'doubtful' | 'injured' = 'fit';
-  let detectedInjury: InjuryProfile | null = null;
-  let detectedGrade: 1 | 2 | 3 | null = null;
-  let detectedSurgery = false;
-  let injuryHeadline: string | null = null;
-  let injuryDateISO: string | null = null;
 
   const recentNews: PlayerNewsItem[] = rawNews.slice(0, 6).map((n) => {
     const headline = String(n.headline ?? '');
@@ -364,17 +479,34 @@ export async function fetchLivePlayerProfile(
     };
   });
 
-  for (const item of rawNews.slice(0, 10)) {
+  // Determine fitness status using BOTH live match absence cross-check AND news signals!
+  let fitnessStatus: 'fit' | 'doubtful' | 'injured' = 'fit';
+  let detectedInjury: InjuryProfile | null = null;
+  let detectedGrade: 1 | 2 | 3 | null = null;
+  let detectedSurgery = false;
+  let injuryHeadline: string | null = null;
+  let injuryDateISO: string | null = null;
+
+  // If the player missed >= 2 consecutive club matches, look back up to 120 days for the injury report;
+  // otherwise look at the last 21 days (and only news newer than their last played match!).
+  const isActivelyMissingMatches = missedClubMatches.length >= 2;
+  const newsLookbackMs = (isActivelyMissingMatches ? 120 : 21) * msPerDay;
+
+  for (const item of rawNews.slice(0, 12)) {
     const headline = String(item.headline ?? '');
     const desc = String(item.description ?? '');
     const combined = `${headline} ${desc}`;
     const dateStr = String(item.published ?? item.lastModified ?? '');
     const pubTime = dateStr ? Date.parse(dateStr) : 0;
-    const isRecent = !pubTime || now - pubTime <= thirtyFiveDaysMs;
 
-    if (!isRecent) continue;
+    if (pubTime && now - pubTime > newsLookbackMs) continue;
 
-    if (RECOVERY_CLEARED_REGEX.test(combined)) {
+    // If the player played a match AFTER this news article, ignore old injury news!
+    if (!isActivelyMissingMatches && pubTime && !Number.isNaN(lastPlayedMs) && pubTime < lastPlayedMs) {
+      continue;
+    }
+
+    if (RECOVERY_CLEARED_REGEX.test(combined) && !isActivelyMissingMatches) {
       break;
     }
 
@@ -400,60 +532,62 @@ export async function fetchLivePlayerProfile(
           ) ?? null;
       }
 
-      fitnessStatus = SEVERE_OUT_REGEX.test(combined) ? 'injured' : 'doubtful';
+      fitnessStatus =
+        SEVERE_OUT_REGEX.test(combined) || isActivelyMissingMatches
+          ? 'injured'
+          : 'doubtful';
       break;
     }
   }
 
-  let nextMatch: LivePlayerProfile['nextMatch'] = null;
-  const ng = overviewJson?.nextGame;
-  const nextEvent = ng?.league?.events?.[0];
-  if (nextEvent?.name && nextEvent?.date) {
-    nextMatch = {
-      name: String(nextEvent.name),
-      date: String(nextEvent.date),
-      league: String(ng?.league?.shortName ?? ng?.league?.name ?? ''),
-    };
+  // Even without an English ESPN injury headline, missing 2+ consecutive club matches flags Doubtful / Absent!
+  if (fitnessStatus === 'fit' && missedClubMatches.length >= 2) {
+    fitnessStatus = 'doubtful';
   }
 
-  const posLabel = String(
-    ath.position?.displayName ?? ath.position?.name ?? 'Player'
-  );
-  const team = ath.team ?? {};
-  const teamId = team.id ? String(team.id) : null;
-  const teamLogo =
-    Array.isArray(team.logos) && team.logos[0]?.href
-      ? String(team.logos[0].href)
-      : null;
-  const countryFlag = ath.flag?.href ? String(ath.flag.href) : null;
-  const leagueSlug =
-    ng?.league?.slug ||
-    team.defaultLeague?.slug ||
-    fallbackLeagueSlug ||
-    null;
+  let nextMatch: LivePlayerProfile['nextMatch'] = null;
+  if (upcomingFixtures[0]) {
+    nextMatch = {
+      name: upcomingFixtures[0].name,
+      date: upcomingFixtures[0].date,
+      league: upcomingFixtures[0].competition,
+    };
+  } else {
+    const nextEvent = ng?.league?.events?.[0];
+    if (nextEvent?.name && nextEvent?.date) {
+      nextMatch = {
+        name: String(nextEvent.name),
+        date: String(nextEvent.date),
+        league: String(ng?.league?.shortName ?? ng?.league?.name ?? ''),
+      };
+    }
+  }
 
-  const recentMatches = parseRecentMatches(overviewJson);
-
-  // Fetch upcoming club fixtures in parallel when teamId & leagueSlug are known
-  const upcomingFixtures =
-    teamId && leagueSlug
-      ? await fetchUpcomingTeamFixtures(String(leagueSlug), teamId)
-      : [];
-
+  const missedCount = missedClubMatches.length;
   const statusReason =
     fitnessStatus === 'injured'
-      ? {
-          tr: 'Son spor haberlerinde aktif sakatlık / maç kaçırma bildirimi tespit edildi.',
-          en: 'Active injury or ruled-out report detected in recent football news.',
-        }
+      ? missedCount >= 2
+        ? {
+            tr: `Kulübünün son ${missedCount} maçında (${daysSinceLastMatch ?? '?'} gündür) forma giymedi ve sakatlık bildirimi tespit edildi.`,
+            en: `Missed the club's last ${missedCount} consecutive matches (${daysSinceLastMatch ?? '?'} days out) following an injury report.`,
+          }
+        : {
+            tr: 'Son spor haberlerinde aktif sakatlık / maç kaçırma bildirimi tespit edildi.',
+            en: 'Active injury or ruled-out report detected in recent football news.',
+          }
       : fitnessStatus === 'doubtful'
-      ? {
-          tr: 'Son haberlerde sakatlık şüphesi veya hafif darbe bildirimi bulundu.',
-          en: 'Recent news mentions a knock or fitness doubt—monitor matchday squad.',
-        }
+      ? missedCount >= 2
+        ? {
+            tr: `Kulübünün son ${missedCount} resmi maçında (${daysSinceLastMatch ?? '?'} gündür) kadroda yer almadı — sakatlık, dinlendirme veya teknik tercih olabilir.`,
+            en: `Absent from the club's last ${missedCount} consecutive matches (${daysSinceLastMatch ?? '?'} days) — check club squad status before matchday.`,
+          }
+        : {
+            tr: 'Son haberlerde sakatlık şüphesi veya hafif darbe bildirimi bulundu.',
+            en: 'Recent news mentions a knock or fitness doubt—monitor matchday squad.',
+          }
       : {
-          tr: 'Son 35 günde aktif bir sakatlık bildirimi yok; oyuncu kadroya uygun görünüyor.',
-          en: 'No active injury reports in the past 35 days; player appears fit & available.',
+          tr: 'Kulübünün son maçlarında aktif olarak forma giydi; güncel bir sakatlık bildirimi yok.',
+          en: 'Featured in recent club matches with no active injury reports; fit & available.',
         };
 
   return {
@@ -481,6 +615,9 @@ export async function fetchLivePlayerProfile(
     detectedSurgery,
     injuryHeadline,
     injuryDateISO,
+    daysSinceLastMatch,
+    missedClubMatches,
+    lastClubMatchDate,
     nextMatch,
     recentMatches,
     upcomingFixtures,

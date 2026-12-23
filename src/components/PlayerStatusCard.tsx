@@ -69,8 +69,19 @@ export const PlayerStatusCard: React.FC<PlayerStatusCardProps> = ({
   const isTr = lang === 'tr';
 
   const workload = useMemo(
-    () => computeWorkloadRisk(player.recentMatches, player.age),
-    [player.recentMatches, player.age]
+    () =>
+      computeWorkloadRisk(
+        player.recentMatches,
+        player.age,
+        player.daysSinceLastMatch,
+        player.missedClubMatches
+      ),
+    [
+      player.recentMatches,
+      player.age,
+      player.daysSinceLastMatch,
+      player.missedClubMatches,
+    ]
   );
 
   const fixtureAvailability = useMemo(() => {
@@ -251,7 +262,7 @@ export const PlayerStatusCard: React.FC<PlayerStatusCardProps> = ({
         </div>
       </div>
 
-      {/* V2 Engineering Telemetry: Workload & Fatigue Risk Index */}
+      {/* V2 Engineering Telemetry: Workload / Match Absence Panel */}
       {workload && (
         <div className="workload-panel">
           <div className="workload-top">
@@ -261,7 +272,11 @@ export const PlayerStatusCard: React.FC<PlayerStatusCardProps> = ({
               </div>
               <div>
                 <div className="workload-eyebrow">
-                  {isTr
+                  {workload.mode === 'absent'
+                    ? isTr
+                      ? 'MAÇ EKSİKLİĞİ & DÖNÜŞ KONDİSYONU (CANLI KULÜP ÇAPRAZ KONTROLÜ)'
+                      : 'MATCH ABSENCE & RETURN CONDITIONING (LIVE CLUB CROSS-CHECK)'
+                    : isTr
                     ? 'YORGUNLUK & SAKATLIK RİSK ENDEKSİ (CANLI MAÇ YÜKÜ)'
                     : 'WORKLOAD & FATIGUE RISK INDEX (LIVE MATCH LOAD)'}
                 </div>
@@ -270,37 +285,65 @@ export const PlayerStatusCard: React.FC<PlayerStatusCardProps> = ({
                     {workload.label[lang]}
                   </span>
                   <span className="workload-score-pill mono">
-                    {workload.score} / 100
+                    {workload.mode === 'absent'
+                      ? `${workload.daysSinceLastMatch ?? 0} ${isTr ? 'gün' : 'days'}`
+                      : `${workload.score} / 100`}
                   </span>
                 </div>
               </div>
             </div>
 
-            <div className="workload-kpis mono">
-              <div className="wl-kpi">
-                <span>{isTr ? 'Son 5 Maç' : 'Last 5'}</span>
-                <strong>~{workload.totalMinutes} dk</strong>
-              </div>
-              <div className="wl-kpi">
-                <span>{isTr ? 'İlk 11' : 'Starts'}</span>
-                <strong>
-                  {workload.startsCount}/{workload.matchesCount}
-                </strong>
-              </div>
-              <div className="wl-kpi">
-                <span>{isTr ? 'Maruz Faul' : 'Fouled'}</span>
-                <strong>{workload.totalFoulsSuffered}</strong>
-              </div>
-              {workload.avgDaysBetweenMatches !== null && (
+            {workload.mode === 'absent' ? (
+              <div className="workload-kpis mono">
                 <div className="wl-kpi">
-                  <span>{isTr ? 'Maç Arası' : 'Rest Avg'}</span>
+                  <span>{isTr ? 'Kaçırılan' : 'Missed'}</span>
                   <strong>
-                    {workload.avgDaysBetweenMatches}
+                    {workload.missedMatchesCount} {isTr ? 'maç' : 'gms'}
+                  </strong>
+                </div>
+                <div className="wl-kpi">
+                  <span>{isTr ? 'Son Maçtan' : 'Days Out'}</span>
+                  <strong>
+                    {workload.daysSinceLastMatch ?? 0}
                     {isTr ? 'g' : 'd'}
                   </strong>
                 </div>
-              )}
-            </div>
+                {player.recentMatches[0] && (
+                  <div className="wl-kpi">
+                    <span>{isTr ? 'Son Oynadığı' : 'Last Played'}</span>
+                    <strong>
+                      {formatShortDate(player.recentMatches[0].date, lang)}
+                    </strong>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="workload-kpis mono">
+                <div className="wl-kpi">
+                  <span>{isTr ? 'Son Maçlar' : 'Recent'}</span>
+                  <strong>~{workload.totalMinutes} dk</strong>
+                </div>
+                <div className="wl-kpi">
+                  <span>{isTr ? 'İlk 11' : 'Starts'}</span>
+                  <strong>
+                    {workload.startsCount}/{workload.matchesCount}
+                  </strong>
+                </div>
+                <div className="wl-kpi">
+                  <span>{isTr ? 'Maruz Faul' : 'Fouled'}</span>
+                  <strong>{workload.totalFoulsSuffered}</strong>
+                </div>
+                {workload.avgDaysBetweenMatches !== null && (
+                  <div className="wl-kpi">
+                    <span>{isTr ? 'Maç Arası' : 'Rest Avg'}</span>
+                    <strong>
+                      {workload.avgDaysBetweenMatches}
+                      {isTr ? 'g' : 'd'}
+                    </strong>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="progress-track" style={{ height: '8px' }}>
@@ -318,46 +361,83 @@ export const PlayerStatusCard: React.FC<PlayerStatusCardProps> = ({
 
           <p className="workload-insight">{workload.insight[lang]}</p>
 
-          {/* Last 5 Matches Load Strip */}
-          <div className="recent-matches-strip">
-            {player.recentMatches.slice(0, 5).map((m) => (
-              <div key={m.id} className="match-log-pill">
-                <div className="ml-top">
-                  {m.opponentLogo && (
-                    <img
-                      src={m.opponentLogo}
-                      alt={m.opponentName}
-                      className="ml-logo"
-                    />
-                  )}
-                  <span className="ml-opp" title={m.opponentName}>
-                    {m.atVs} {m.opponentAbbr}
-                  </span>
-                  <span
-                    className={`ml-res mono res-${(m.result || 'd').toLowerCase()}`}
-                  >
-                    {m.score || m.result}
-                  </span>
-                </div>
-                <div className="ml-bar-wrap">
-                  <div
-                    className="ml-bar-fill"
-                    style={{
-                      width: `${Math.min(100, Math.round((m.estimatedMinutes / 90) * 100))}%`,
-                    }}
-                  />
-                </div>
-                <div className="ml-foot mono">
-                  <span>~{m.estimatedMinutes}&apos;</span>
-                  <span>
-                    {m.goals > 0 ? `⚽${m.goals} ` : ''}
-                    {m.assists > 0 ? `🅰️${m.assists} ` : ''}
-                    {formatShortDate(m.date, lang)}
-                  </span>
-                </div>
+          {/* Show missed club matches when absent; otherwise show last 5 played match loads */}
+          {workload.mode === 'absent' && player.missedClubMatches.length > 0 ? (
+            <div className="missed-matches-section">
+              <div className="missed-section-label">
+                {isTr
+                  ? `${player.teamName} adına kaçırdığı son maçlar:`
+                  : `Recent ${player.teamName} matches missed:`}
               </div>
-            ))}
-          </div>
+              <div className="recent-matches-strip">
+                {player.missedClubMatches.slice(0, 5).map((cm) => (
+                  <div key={cm.id} className="match-log-pill match-missed-pill">
+                    <div className="ml-top">
+                      {cm.opponentLogo && (
+                        <img
+                          src={cm.opponentLogo}
+                          alt={cm.opponentName}
+                          className="ml-logo"
+                        />
+                      )}
+                      <span className="ml-opp" title={cm.opponentName}>
+                        {cm.opponentName}
+                      </span>
+                    </div>
+                    <div className="ml-foot mono">
+                      <span className="missed-tag">
+                        {isTr ? 'OYNAMADI' : 'MISSED'}
+                      </span>
+                      <span>{formatShortDate(cm.date, lang)}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="recent-matches-strip">
+              {player.recentMatches.slice(0, 5).map((m) => (
+                <div key={m.id} className="match-log-pill">
+                  <div className="ml-top">
+                    {m.opponentLogo && (
+                      <img
+                        src={m.opponentLogo}
+                        alt={m.opponentName}
+                        className="ml-logo"
+                      />
+                    )}
+                    <span className="ml-opp" title={m.opponentName}>
+                      {m.atVs} {m.opponentAbbr}
+                    </span>
+                    <span
+                      className={`ml-res mono res-${(m.result || 'd').toLowerCase()}`}
+                    >
+                      {m.score || m.result}
+                    </span>
+                  </div>
+                  <div className="ml-bar-wrap">
+                    <div
+                      className="ml-bar-fill"
+                      style={{
+                        width: `${Math.min(
+                          100,
+                          Math.round((m.estimatedMinutes / 90) * 100)
+                        )}%`,
+                      }}
+                    />
+                  </div>
+                  <div className="ml-foot mono">
+                    <span>~{m.estimatedMinutes}&apos;</span>
+                    <span>
+                      {m.goals > 0 ? `⚽${m.goals} ` : ''}
+                      {m.assists > 0 ? `🅰️${m.assists} ` : ''}
+                      {formatShortDate(m.date, lang)}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -417,7 +497,7 @@ export const PlayerStatusCard: React.FC<PlayerStatusCardProps> = ({
             </div>
           ) : player.upcomingFixtures.length > 0 ? (
             <div className="fixture-timeline-list">
-              {player.upcomingFixtures.slice(0, 4).map((fixture) => (
+              {player.upcomingFixtures.slice(0, 5).map((fixture) => (
                 <div key={fixture.id} className="fixture-row">
                   <div className="fx-left">
                     {fixture.opponentLogo && (
@@ -442,6 +522,11 @@ export const PlayerStatusCard: React.FC<PlayerStatusCardProps> = ({
                   </span>
                 </div>
               ))}
+              <div className="fx-source-footnote">
+                {isTr
+                  ? 'Kaynak: Canlı Lig + UEFA fikstürü (yerel kupa maçları ESPN akışında yer almaz).'
+                  : 'Source: Live League + UEFA schedule (domestic cups may not appear in free feed).'}
+              </div>
             </div>
           ) : player.nextMatch ? (
             <div className="plc-next-match">
